@@ -1,4 +1,4 @@
-taf-krona 2.8.1-r1
+taf-krona 2.8.1-r2
 
 TAFFISH wrapper for KronaTools, a toolkit for generating interactive
 hierarchical HTML charts.
@@ -77,7 +77,7 @@ Boundaries:
   - Generated HTML is usually viewable offline; some links may point upstream.
 
 Container:
-  image: ghcr.io/taffish/krona:2.8.1-r1
+  image: ghcr.io/taffish/krona:2.8.1-r2
   supported backends: apptainer, podman, docker
   supported native platforms: linux/amd64, linux/arm64
 

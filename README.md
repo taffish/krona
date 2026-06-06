@@ -21,7 +21,7 @@ taf install krona
 Install the exact release:
 
 ```sh
-taf install krona 2.8.1-r1
+taf install krona 2.8.1-r2
 ```
 
 For local testing before publication:
@@ -143,9 +143,9 @@ taf-krona updateAccessions.sh /work/krona-taxonomy
 ```text
 name: krona
 command: taf-krona
-version: 2.8.1-r1
+version: 2.8.1-r2
 kind: tool
-image: ghcr.io/taffish/krona:2.8.1-r1
+image: ghcr.io/taffish/krona:2.8.1-r2
 upstream: KronaTools v2.8.1
 runtime version: KronaTools 2.8.1
 ```
@@ -157,6 +157,12 @@ The container image is built from `docker/Dockerfile`. It starts from
 downloads the official `KronaTools-2.8.1.tar` release asset, verifies the
 SHA-256 checksum, installs the upstream command symlinks with `install.pl`, and
 keeps the KronaTools source/resources under `/opt/krona/KronaTools`.
+
+The r2 Dockerfile extracts the upstream tarball without preserving archive
+owners or permissions, removes macOS AppleDouble metadata files such as `._*`,
+and normalizes `/opt/krona/KronaTools` ownership to `root:root`. This avoids
+rootless Podman pull failures caused by unusual UID/GID values embedded in the
+official release tarball.
 
 The image includes:
 
@@ -198,8 +204,10 @@ exist: ktImportText, ktImportTaxonomy, ktImportBLAST, ktClassifyBLAST,
        ktImportEC, ktImportRDP, ktImportKrona, ktImportXML, ktGetLCA,
        ktGetTaxInfo, ktGetTaxIDFromAcc, updateTaxonomy.sh,
        updateAccessions.sh, deployResources.sh, perl, curl, make,
-       tar, gzip, gunzip, tput, sh, bash
+       tar, gzip, gunzip, awk, grep, cut, sort, md5sum, du, find, tput, sh, bash
 test:  KronaTools Perl module reports version 2.8.1
+test:  KronaTools files contain no macOS metadata files and no non-root
+       owner/group metadata
 test:  ktImportText and ktImportTaxonomy usage banners report 2.8.1
 test:  updateTaxonomy.sh help is available
 test:  ktImportText creates a real standalone HTML chart from a tiny profile

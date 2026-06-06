@@ -27,9 +27,12 @@ RUN set -eux; \
       "https://github.com/marbl/Krona/releases/download/v${KRONA_VERSION}/KronaTools-${KRONA_VERSION}.tar"; \
     echo "${KRONA_TARBALL_SHA256}  /tmp/KronaTools-${KRONA_VERSION}.tar" | sha256sum -c -; \
     mkdir -p /opt/krona; \
-    tar -xf /tmp/KronaTools-${KRONA_VERSION}.tar -C /opt/krona; \
+    tar --no-same-owner --no-same-permissions \
+      -xf /tmp/KronaTools-${KRONA_VERSION}.tar -C /opt/krona; \
     rm -f /tmp/KronaTools-${KRONA_VERSION}.tar; \
+    find /opt/krona \( -name '._*' -o -name '.DS_Store' \) -delete; \
     mv "/opt/krona/KronaTools-${KRONA_VERSION}" "${KRONA_HOME}"; \
+    chown -R root:root "${KRONA_HOME}"; \
     cd "${KRONA_HOME}"; \
     perl install.pl --prefix /usr/local; \
     chmod +x updateTaxonomy.sh updateAccessions.sh deployResources.sh; \
@@ -60,7 +63,10 @@ RUN set -eux; \
     command -v sort; \
     command -v md5sum; \
     command -v du; \
+    command -v find; \
     command -v tput; \
+    test -z "$(find "${KRONA_HOME}" \( -name '._*' -o -name '.DS_Store' \) -print -quit)"; \
+    test -z "$(find "${KRONA_HOME}" \( ! -user root -o ! -group root \) -print -quit)"; \
     perl -MKronaTools -e 'die $KronaTools::version unless $KronaTools::version eq q{2.8.1}; print qq{KronaTools $KronaTools::version\n}'; \
     ktImportText 2>&1 | grep -F "KronaTools ${KRONA_VERSION} - ktImportText" >/dev/null; \
     ktImportTaxonomy 2>&1 | grep -F "KronaTools ${KRONA_VERSION} - ktImportTaxonomy" >/dev/null; \
