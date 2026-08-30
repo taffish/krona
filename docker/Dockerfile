@@ -1,4 +1,6 @@
-FROM debian:12-slim
+FROM docker.io/library/debian:12-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
+
+LABEL maintainer="taffish@163.com"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -21,6 +23,8 @@ ENV KRONA_HOME=/opt/krona/KronaTools
 ENV PERL5LIB=/opt/krona/KronaTools/lib
 ENV PATH=/opt/krona/KronaTools:/usr/local/bin:${PATH}
 
+COPY docker/krona-data /usr/local/bin/krona-data
+
 RUN set -eux; \
     curl --http1.1 -fSL --retry 5 --retry-delay 5 --retry-all-errors \
       -o /tmp/KronaTools-${KRONA_VERSION}.tar \
@@ -33,12 +37,18 @@ RUN set -eux; \
     find /opt/krona \( -name '._*' -o -name '.DS_Store' \) -delete; \
     mv "/opt/krona/KronaTools-${KRONA_VERSION}" "${KRONA_HOME}"; \
     chown -R root:root "${KRONA_HOME}"; \
+    find "${KRONA_HOME}" -type d -exec chmod 0755 '{}' +; \
+    find "${KRONA_HOME}" -type f -exec chmod u+rw,go+r '{}' +; \
+    find "${KRONA_HOME}/scripts" -type f -name '*.pl' -exec chmod 0755 '{}' +; \
     cd "${KRONA_HOME}"; \
     perl install.pl --prefix /usr/local; \
     chmod +x updateTaxonomy.sh updateAccessions.sh deployResources.sh; \
+    chmod 0755 /usr/local/bin/krona-data; \
     ln -sf "${KRONA_HOME}/updateTaxonomy.sh" /usr/local/bin/updateTaxonomy.sh; \
     ln -sf "${KRONA_HOME}/updateAccessions.sh" /usr/local/bin/updateAccessions.sh; \
-    ln -sf "${KRONA_HOME}/deployResources.sh" /usr/local/bin/deployResources.sh
+    ln -sf "${KRONA_HOME}/deployResources.sh" /usr/local/bin/deployResources.sh; \
+    mkdir -p /data-install /krona-data; \
+    chmod 0755 /data-install /krona-data
 
 RUN set -eux; \
     command -v ktImportText; \
@@ -51,6 +61,7 @@ RUN set -eux; \
     command -v updateTaxonomy.sh; \
     command -v updateAccessions.sh; \
     command -v deployResources.sh; \
+    command -v krona-data; \
     command -v perl; \
     command -v curl; \
     command -v make; \
@@ -62,12 +73,34 @@ RUN set -eux; \
     command -v cut; \
     command -v sort; \
     command -v md5sum; \
+    command -v sha256sum; \
+    command -v df; \
     command -v du; \
     command -v find; \
     command -v tput; \
+    command -v cat; \
+    command -v cp; \
+    command -v dirname; \
+    command -v ln; \
+    command -v mkdir; \
+    command -v rm; \
+    command -v rmdir; \
+    command -v sed; \
+    command -v uname; \
     test -z "$(find "${KRONA_HOME}" \( -name '._*' -o -name '.DS_Store' \) -print -quit)"; \
     test -z "$(find "${KRONA_HOME}" \( ! -user root -o ! -group root \) -print -quit)"; \
+    test -z "$(find "${KRONA_HOME}" -type f ! -perm -004 -print -quit)"; \
+    test -z "$(find "${KRONA_HOME}/scripts" -type f -name '*.pl' ! -perm -001 -print -quit)"; \
     perl -MKronaTools -e 'die $KronaTools::version unless $KronaTools::version eq q{2.8.1}; print qq{KronaTools $KronaTools::version\n}'; \
+    perl -c /usr/local/bin/krona-data; \
+    krona-data --help | grep -F 'krona-data install taxonomy' >/dev/null; \
+    krona-data install taxonomy --offline-plan | grep -F 'no network access, downloads, or writes were performed' >/dev/null; \
+    if TAFFISH_KRONA_DATA_INSTALL_MOUNTED=1 krona-data check-install-mount >/tmp/krona-mount-check.log 2>&1; then \
+      cat /tmp/krona-mount-check.log >&2; \
+      exit 1; \
+    fi; \
+    grep -F '/data-install requires an actual host bind' /tmp/krona-mount-check.log >/dev/null; \
+    rm -f /tmp/krona-mount-check.log; \
     ktImportText 2>&1 | grep -F "KronaTools ${KRONA_VERSION} - ktImportText" >/dev/null; \
     ktImportTaxonomy 2>&1 | grep -F "KronaTools ${KRONA_VERSION} - ktImportTaxonomy" >/dev/null; \
     updateTaxonomy.sh --help | grep -F "updateTaxonomy.sh [options...]" >/dev/null; \
@@ -80,7 +113,10 @@ RUN set -eux; \
     grep -F 'Javascript must be enabled to view this page.' chart.html >/dev/null; \
     rm -rf "$tmp" /tmp/krona-build-smoke.log
 
-WORKDIR /root
+WORKDIR /tmp
+
+ENTRYPOINT []
+CMD []
 
 ENV TAFFISH_ENV=TAFFISH
 ENV TAFFISH_NAME=krona

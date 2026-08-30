@@ -1,0 +1,6 @@
+{
+  "artifact": "taf-krona-v2.8.1-r3",
+  "schema": "taffish.build/v1",
+  "source_sha256": "5d1b12897747b8b9e18ab0a4613a2ed96832bc61c6c70cbb4afdaeecc418af64",
+  "wrapper_sha256": "0f3a480bf9083cb28a3d2770a299ded1b0282eb594d60e02b111515577bfb472"
+}

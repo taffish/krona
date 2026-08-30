@@ -1,88 +1,88 @@
-taf-krona 2.8.1-r2
+taf-krona 2.8.1-r3
 
-TAFFISH wrapper for KronaTools, a toolkit for generating interactive
-hierarchical HTML charts.
+Generate standalone interactive Krona HTML charts from hierarchy, taxonomy,
+BLAST, EC, RDP, XML, and related tabular inputs.
 
-Krona is a web-report tool, not a noVNC desktop app. It writes static .html
-files; open the result in a browser.
-
-Usage:
-  taf-krona [TAF-APP-OPTION]
-  taf-krona ktImportText [OPTIONS] INPUT...
-  taf-krona ktImportTaxonomy [OPTIONS] TAXONOMY_INPUT...
-  taf-krona ktImportBLAST [OPTIONS] BLAST_INPUT...
-  taf-krona updateTaxonomy.sh [OPTIONS] [TAXONOMY_DIR]
-  taf-krona updateAccessions.sh [OPTIONS] [TAXONOMY_DIR]
-  taf-krona -- [ktImportText OPTIONS...]
-
-TAF app options:
-  -h, --help       Show this help text
-  -v, --version    Show package and command version
-  --compile        Print generated shell code instead of running it
-  --               Stop parsing TAFFISH wrapper options
-
-Recommended quick start:
+Quick start:
   printf '10\tBacteria\tProteobacteria\n5\tBacteria\tFirmicutes\n' > profile.tsv
   taf-krona ktImportText -o krona.html profile.tsv
 
-Then open krona.html in a browser.
+Open krona.html in a browser.
 
-Default command:
-  The default upstream command is ktImportText, so this also works:
-    taf-krona -- -o krona.html profile.tsv
+Command mode:
+  taf-krona ktImportText [OPTIONS] INPUT...
+  taf-krona ktImportTaxonomy [OPTIONS] TAXONOMY_INPUT...
+  taf-krona ktImportBLAST [OPTIONS] BLAST_INPUT...
+  taf-krona -- [ktImportText OPTIONS...]
 
-  Prefer the explicit form:
-    taf-krona ktImportText -o krona.html profile.tsv
-
-  Positional-first calls such as "taf-krona profile.tsv" are interpreted by
-  TAFFISH command mode as "run profile.tsv inside the container".
-
-Upstream help:
-  KronaTools commands usually print usage when run without input. There is no
-  universal --help option across all kt commands.
-
+Use the explicit command form when the first argument is an input path.
+KronaTools commands usually print upstream usage when run without input:
   taf-krona ktImportText
   taf-krona ktImportTaxonomy
-  taf-krona ktImportBLAST
   taf-krona updateTaxonomy.sh --help
 
-Common commands:
-  Most users start with ktImportText, ktImportTaxonomy, or ktImportBLAST.
-  Other official commands installed by upstream install.pl are available
-  through command mode:
-    taf-krona ktImportEC ...
-    taf-krona ktImportRDP ...
-    taf-krona ktImportXML ...
-    taf-krona ktGetLCA ...
+Taxonomy setup:
+  krona_root="$HOME/.local/share/taffish/databases/krona"
+  mkdir -p "$krona_root"
+  TAFFISH_KRONA_DATA_INSTALL_ROOT="$krona_root" \
+    taf-krona krona-data install taxonomy
 
-Taxonomy and accession data:
-  The image does not bundle NCBI taxonomy or accession databases. Commands
-  such as ktClassifyBLAST, ktGetLCA, ktGetTaxInfo, ktImportBLAST, and
-  ktImportTaxonomy need local taxonomy data.
+The personal 2.8.1/current snapshot is then mounted read-only automatically:
+  taf-krona krona-data verify
+  taf-krona ktImportTaxonomy -tax /krona-data -o taxonomy.html tax.tsv
 
-  Build or update taxonomy data in a mounted working directory:
-    taf-krona updateTaxonomy.sh /work/krona-taxonomy
+Resource preflight:
+  taf-krona krona-data install taxonomy --dry-run
+  taf-krona krona-data install accessions --dry-run
+  taf-krona krona-data install accessions --offline-plan
 
-  Then point taxonomy-aware commands to that directory:
-    taf-krona ktImportTaxonomy -tax /work/krona-taxonomy -o taxonomy.html tax.tsv
+--dry-run resolves current NCBI MD5 values and sizes without downloading or
+writing. Accessions is explicit, includes taxonomy, and defaults to a 200 GiB
+free-space check; review its live preflight before installation.
 
-  Accession lookup data can be built with updateAccessions.sh, but the
-  database is large. Use it only when accession lookup is required:
-    taf-krona updateAccessions.sh /work/krona-taxonomy
+Resource inspection:
+  taf-krona krona-data verify
+  taf-krona krona-data inventory
+  taf-krona krona-data path
 
-Boundaries:
-  - Bundled: KronaTools scripts, Perl library, web resources, and helper tools.
-  - Not bundled: NCBI taxonomy/accession databases.
-  - Smoke tests are offline and do not download NCBI data.
-  - Generated HTML is usually viewable offline; some links may point upstream.
+Use a specific completed host snapshot:
+  TAFFISH_KRONA_DATA_PATH=/absolute/host/snapshot \
+    taf-krona krona-data verify
 
-Container:
-  image: ghcr.io/taffish/krona:2.8.1-r2
-  supported backends: apptainer, podman, docker
-  supported native platforms: linux/amd64, linux/arm64
+Disable discovery for a run:
+  TAFFISH_KRONA_DATA_AUTO_MOUNT=0 \
+    taf-krona ktImportText -o krona.html profile.tsv
 
-Upstream:
-  project: KronaTools
-  source:   https://github.com/marbl/Krona
-  release:  https://github.com/marbl/Krona/releases/tag/v2.8.1
-  doi: 10.1186/1471-2105-12-385
+Backend-specific resource use:
+  Docker:
+    TAFFISH_CONTAINER_BACKEND=docker TAFFISH_KRONA_DATA_INSTALL_ROOT="$krona_root" \
+      taf-krona krona-data install taxonomy
+  Podman:
+    TAFFISH_CONTAINER_BACKEND=podman TAFFISH_KRONA_DATA_INSTALL_ROOT="$krona_root" \
+      taf-krona krona-data install taxonomy
+  Apptainer:
+    TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_KRONA_DATA_INSTALL_ROOT="$krona_root" \
+      taf-krona krona-data install taxonomy
+
+The wrapper maps the install parent to writable /data-install and a completed
+snapshot to read-only /krona-data on all three validated backends. The host
+parent must already exist. Do not write databases under /opt/krona.
+
+Immediate failures:
+  "Was updateTaxonomy.sh run?": install taxonomy and add -tax /krona-data.
+  "/data-install requires an actual host bind": set the install-root variable.
+  "missing or incomplete": select a completed snapshot with taxonomy.tab and
+  TAFFISH_DB_MANIFEST.json.
+
+Key output:
+  Importers write a standalone .html file in the bound working directory.
+  Using an upstream -u URL makes the chart depend on that external resource.
+
+Wrapper options:
+  taf-krona --help       Show this installed-app help.
+  taf-krona --version    Show wrapper identity.
+  taf-krona --compile    Print generated wrapper shell.
+  taf-krona -- ...       Pass option-leading arguments to default ktImportText.
+
+More help:
+  https://github.com/marbl/Krona/wiki

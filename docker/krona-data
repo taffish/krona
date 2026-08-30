@@ -1,0 +1,556 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+
+use Digest::MD5 ();
+use Digest::SHA qw(sha256_hex);
+use Fcntl qw(:flock O_CREAT O_EXCL O_WRONLY);
+use File::Copy qw(copy);
+use File::Find qw(find);
+use File::Path qw(make_path remove_tree);
+use Getopt::Long qw(GetOptionsFromArray);
+use JSON::PP;
+use POSIX qw(strftime);
+
+my $KRONA_VERSION = '2.8.1';
+my $INSTALL_TARGET = '/data-install';
+my $DATA_TARGET = '/krona-data';
+my $MANIFEST = 'TAFFISH_DB_MANIFEST.json';
+my $SCHEMA = 'taffish.krona.database.v1';
+my $NCBI_BASE = $ENV{TAFFISH_KRONA_NCBI_BASE_URL}
+    // 'https://ftp.ncbi.nlm.nih.gov/pub/taxonomy';
+$NCBI_BASE =~ s{/+$}{};
+
+my @TAXONOMY = (
+    {
+        name => 'taxdump.tar.gz',
+        url => "$NCBI_BASE/taxdump.tar.gz",
+        md5_url => "$NCBI_BASE/taxdump.tar.gz.md5",
+    },
+);
+
+my @ACCESSIONS = map {
+    my $name = $_;
+    {
+        name => $name,
+        url => "$NCBI_BASE/accession2taxid/$name",
+        md5_url => "$NCBI_BASE/accession2taxid/$name.md5",
+    }
+} qw(
+    dead_nucl.accession2taxid.gz
+    dead_prot.accession2taxid.gz
+    dead_wgs.accession2taxid.gz
+    nucl_gb.accession2taxid.gz
+    nucl_wgs.accession2taxid.gz
+    prot.accession2taxid.gz
+);
+
+sub fail {
+    my ($message) = @_;
+    die "krona-data: $message\n";
+}
+
+sub usage {
+    print <<'USAGE';
+krona-data manages reusable NCBI data for KronaTools 2.8.1.
+
+Usage:
+  krona-data install taxonomy [--dry-run|--offline-plan] [--min-free-gb N] [--remove-downloads]
+  krona-data install accessions [--dry-run|--offline-plan] [--min-free-gb N] [--remove-downloads]
+  krona-data verify [--data-root PATH] [--quick]
+  krona-data inventory [--data-root PATH]
+  krona-data path [--data-root PATH]
+  krona-data check-install-mount
+  krona-data --help
+
+Install is explicit and networked. It resolves the current NCBI server MD5
+values, downloads with resume, builds in staging, records exact source and
+installed-file checksums, and atomically promotes a content-addressed snapshot.
+--dry-run resolves current MD5/size identities without downloads or writes;
+--offline-plan prints only the static plan and does not use the network.
+The accessions selection includes the taxonomy data needed by Krona.
+
+Host wrapper variables:
+  TAFFISH_KRONA_DATA_INSTALL_ROOT  Host parent mounted read-write at /data-install
+  TAFFISH_KRONA_DATA_PATH          Prepared snapshot mounted read-only at /krona-data
+  TAFFISH_KRONA_DATA_AUTO_MOUNT=0 Disable automatic read-only discovery
+
+Standard host install parents:
+  ~/.local/share/taffish/databases/krona
+  /usr/local/share/taffish/databases/krona
+  /opt/taffish/databases/krona
+USAGE
+}
+
+sub decode_mount_path {
+    my ($path) = @_;
+    $path =~ s/\\040/ /g;
+    $path =~ s/\\011/\t/g;
+    $path =~ s/\\012/\n/g;
+    $path =~ s/\\134/\\/g;
+    return $path;
+}
+
+sub install_target_is_mount {
+    open my $mounts, '<', '/proc/self/mountinfo'
+        or fail("cannot inspect /proc/self/mountinfo: $!");
+    while (my $line = <$mounts>) {
+        my @fields = split / /, $line;
+        next if @fields < 5;
+        if (decode_mount_path($fields[4]) eq $INSTALL_TARGET) {
+            close $mounts;
+            return 1;
+        }
+    }
+    close $mounts;
+    return 0;
+}
+
+sub check_install_mount {
+    fail("$INSTALL_TARGET requires an actual host bind; set "
+        . 'TAFFISH_KRONA_DATA_INSTALL_ROOT on the installed wrapper')
+        unless ($ENV{TAFFISH_KRONA_DATA_INSTALL_MOUNTED} // '') eq '1'
+        && install_target_is_mount();
+    fail("$INSTALL_TARGET is not writable") unless -d $INSTALL_TARGET;
+    my $probe = "$INSTALL_TARGET/.taffish-krona-write-probe.$$";
+    sysopen my $handle, $probe, O_WRONLY | O_CREAT | O_EXCL, 0600
+        or fail("$INSTALL_TARGET is not writable: $!");
+    close $handle or fail("cannot close write probe under $INSTALL_TARGET: $!");
+    unlink $probe or fail("cannot remove write probe under $INSTALL_TARGET: $!");
+    print "Writable host install bind: $INSTALL_TARGET\n";
+}
+
+sub digest_file {
+    my ($path, $algorithm) = @_;
+    open my $handle, '<', $path or fail("cannot read $path: $!");
+    binmode $handle;
+    my $digest = $algorithm eq 'md5' ? Digest::MD5->new : Digest::SHA->new(256);
+    $digest->addfile($handle);
+    close $handle;
+    return $digest->hexdigest;
+}
+
+sub run_command {
+    my (@command) = @_;
+    system @command;
+    fail("command failed (exit " . ($? >> 8) . "): " . join(' ', @command))
+        if $? != 0;
+}
+
+sub capture_command {
+    my (@command) = @_;
+    open my $handle, '-|', @command
+        or fail('cannot run command: ' . join(' ', @command) . ": $!");
+    my $output = do { local $/; <$handle> };
+    close $handle
+        or fail('command failed: ' . join(' ', @command));
+    return $output;
+}
+
+sub fetch_text {
+    my ($url, $destination) = @_;
+    run_command(
+        'curl', '--http1.1', '--retry', '5', '--retry-delay', '5',
+        '--retry-all-errors', '-fsSL', $url, '-o', $destination,
+    );
+}
+
+sub resolve_expected_md5 {
+    my ($item, $work) = @_;
+    my $reference = "$work/$item->{name}.md5.$$";
+    fetch_text($item->{md5_url}, $reference);
+    open my $handle, '<', $reference or fail("cannot read $reference: $!");
+    my $text = do { local $/; <$handle> };
+    close $handle;
+    unlink $reference;
+    $text =~ /^([0-9a-fA-F]{32})(?:\s|$)/
+        or fail("unrecognized NCBI MD5 response for $item->{name}");
+    return lc $1;
+}
+
+sub resolve_expected_md5_without_write {
+    my ($item) = @_;
+    my $text = capture_command(
+        'curl', '--http1.1', '--retry', '5', '--retry-delay', '5',
+        '--retry-all-errors', '-fsSL', $item->{md5_url},
+    );
+    $text =~ /^([0-9a-fA-F]{32})(?:\s|$)/
+        or fail("unrecognized NCBI MD5 response for $item->{name}");
+    return lc $1;
+}
+
+sub resolve_remote_size {
+    my ($item) = @_;
+    my $headers = capture_command(
+        'curl', '--http1.1', '--retry', '5', '--retry-delay', '5',
+        '--retry-all-errors', '-fsSIL', $item->{url},
+    );
+    my @sizes = $headers =~ /^content-length:\s*(\d+)\s*$/gim;
+    return @sizes ? 0 + $sizes[-1] : undef;
+}
+
+sub download_item {
+    my ($item, $expected_md5, $download_root) = @_;
+    my $destination = "$download_root/$item->{name}.$expected_md5";
+    if (-f $destination && digest_file($destination, 'md5') eq $expected_md5) {
+        print "Reusing verified download: $destination\n";
+        return $destination;
+    }
+    unlink $destination if -e $destination;
+    my $partial = "$destination.part";
+    print "Downloading $item->{name}\n";
+    run_command(
+        'curl', '--http1.1', '--retry', '5', '--retry-delay', '5',
+        '--retry-all-errors', '-fL', '-C', '-', $item->{url}, '-o', $partial,
+    );
+    my $actual = digest_file($partial, 'md5');
+    if ($actual ne $expected_md5) {
+        unlink $partial;
+        fail("checksum mismatch for $item->{name}: expected $expected_md5, got $actual");
+    }
+    rename $partial, $destination
+        or fail("cannot promote verified download $partial: $!");
+    return $destination;
+}
+
+sub available_kib {
+    open my $df, '-|', 'df', '-Pk', $INSTALL_TARGET
+        or fail("cannot run df for $INSTALL_TARGET: $!");
+    my @lines = <$df>;
+    close $df or fail("df failed for $INSTALL_TARGET");
+    @lines >= 2 or fail("cannot parse free space for $INSTALL_TARGET");
+    my @fields = grep { length } split /\s+/, $lines[-1];
+    @fields >= 6 or fail("cannot parse free space for $INSTALL_TARGET");
+    return $fields[3];
+}
+
+sub source_items_for {
+    my ($component) = @_;
+    return @TAXONOMY if $component eq 'taxonomy';
+    return (@TAXONOMY, @ACCESSIONS) if $component eq 'accessions';
+    fail("component must be taxonomy or accessions");
+}
+
+sub snapshot_id_for {
+    my ($component, $sources) = @_;
+    my $identity = join "\n", $component,
+        map { "$_->{name}\t$_->{md5}\t$_->{size}" } @{$sources};
+    return "$component-" . substr(sha256_hex($identity), 0, 16);
+}
+
+sub installed_files {
+    my ($root) = @_;
+    my %files;
+    find(
+        {
+            no_chdir => 1,
+            wanted => sub {
+                return unless -f $_;
+                my $relative = $_;
+                $relative =~ s{^\Q$root\E/}{};
+                return if $relative eq $MANIFEST;
+                $files{$relative} = {
+                    size => 0 + (-s $_),
+                    sha256 => digest_file($_, 'sha256'),
+                };
+            },
+        },
+        $root,
+    );
+    return \%files;
+}
+
+sub write_manifest {
+    my ($staging, $component, $snapshot_id, $sources) = @_;
+    my $manifest = {
+        schema => $SCHEMA,
+        krona_version => $KRONA_VERSION,
+        component => $component,
+        snapshot_id => $snapshot_id,
+        installed_at_utc => strftime('%Y-%m-%dT%H:%M:%SZ', gmtime),
+        source_policy => 'NCBI current data resolved and fixed by server MD5 at install time',
+        source_downloads => $sources,
+        installed_files => installed_files($staging),
+    };
+    open my $handle, '>', "$staging/$MANIFEST"
+        or fail("cannot write $staging/$MANIFEST: $!");
+    print {$handle} JSON::PP->new->ascii->canonical->pretty->encode($manifest);
+    close $handle or fail("cannot close $staging/$MANIFEST: $!");
+}
+
+sub set_shared_permissions {
+    my ($root) = @_;
+    find(
+        {
+            no_chdir => 1,
+            wanted => sub {
+                return if -l $_;
+                chmod((-d $_ ? 0755 : 0644), $_)
+                    or fail("cannot set shared permissions on $_: $!");
+            },
+        },
+        $root,
+    );
+}
+
+sub read_manifest {
+    my ($root) = @_;
+    my $path = "$root/$MANIFEST";
+    open my $handle, '<', $path or fail("database manifest is missing: $path");
+    my $text = do { local $/; <$handle> };
+    close $handle;
+    my $manifest = eval { JSON::PP->new->decode($text) };
+    fail("database manifest is invalid: $path") unless ref $manifest eq 'HASH';
+    fail("database manifest schema is not recognized: $path")
+        unless ($manifest->{schema} // '') eq $SCHEMA;
+    fail("database manifest is for a different KronaTools version")
+        unless ($manifest->{krona_version} // '') eq $KRONA_VERSION;
+    return $manifest;
+}
+
+sub verify_root {
+    my ($root, $quick) = @_;
+    my $manifest = read_manifest($root);
+    -s "$root/taxonomy.tab" or fail("taxonomy.tab is missing under $root");
+    if (($manifest->{component} // '') eq 'accessions') {
+        -s "$root/all.accession2taxid.sorted"
+            or fail("all.accession2taxid.sorted is missing under $root");
+    }
+    unless ($quick) {
+        my $files = $manifest->{installed_files};
+        fail("database manifest has no installed file inventory")
+            unless ref $files eq 'HASH' && keys %{$files};
+        for my $relative (sort keys %{$files}) {
+            fail("unsafe manifest path: $relative")
+                if $relative =~ m{(?:^|/)\.\.(?:/|$)} || $relative =~ m{^/};
+            my $path = "$root/$relative";
+            my $record = $files->{$relative};
+            fail("installed database file is missing: $relative") unless -f $path;
+            fail("installed database size mismatch: $relative")
+                unless 0 + (-s $path) == 0 + ($record->{size} // -1);
+            my $actual = digest_file($path, 'sha256');
+            fail("installed database checksum mismatch: $relative")
+                unless $actual eq ($record->{sha256} // '');
+        }
+    }
+    return $manifest;
+}
+
+sub update_current_link {
+    my ($version_root, $snapshot_id) = @_;
+    my $current = "$version_root/current";
+    fail("refusing to replace non-symlink current path: $current")
+        if -e $current && !-l $current;
+    my $temporary = "$version_root/.current.$$";
+    unlink $temporary if -e $temporary || -l $temporary;
+    symlink "snapshots/$snapshot_id", $temporary
+        or fail("cannot create current symlink: $!");
+    rename $temporary, $current or fail("cannot promote current symlink: $!");
+}
+
+sub build_snapshot {
+    my ($staging, $component, $downloads) = @_;
+    copy($downloads->{'taxdump.tar.gz'}, "$staging/taxdump.tar.gz")
+        or fail("cannot stage taxdump.tar.gz: $!");
+    run_command(
+        '/opt/krona/KronaTools/updateTaxonomy.sh', '--only-build', $staging,
+    );
+    if ($component eq 'accessions') {
+        make_path("$staging/accession2taxid", { mode => 0755 });
+        for my $item (@ACCESSIONS) {
+            my $target = "$staging/accession2taxid/$item->{name}";
+            link($downloads->{$item->{name}}, $target)
+                || copy($downloads->{$item->{name}}, $target)
+                or fail("cannot stage $item->{name}: $!");
+        }
+        run_command(
+            '/opt/krona/KronaTools/updateTaxonomy.sh', '--accessions',
+            '--only-build', $staging,
+        );
+    }
+}
+
+sub install_component {
+    my ($component, $dry_run, $offline_plan, $min_free_gb, $remove_downloads) = @_;
+    my @items = source_items_for($component);
+    print "KronaTools compatibility: $KRONA_VERSION\n";
+    print "Selected resource component: $component\n";
+    print "Host install target: $INSTALL_TARGET\n";
+    print "Source policy: current NCBI files are fixed by the MD5 values resolved at install time\n";
+    print "Source files:\n";
+    print "  $_->{url}\n" for @items;
+    print "Minimum free space: $min_free_gb GiB\n";
+    if ($offline_plan) {
+        print "Offline plan only: no network access, downloads, or writes were performed.\n";
+        return;
+    }
+    if ($dry_run) {
+        my @resolved;
+        my $all_sizes_known = 1;
+        print "Resolved current source identities:\n";
+        for my $item (@items) {
+            my $expected_md5 = resolve_expected_md5_without_write($item);
+            my $size = resolve_remote_size($item);
+            $all_sizes_known = 0 unless defined $size;
+            print "  $item->{name}\n";
+            print "    md5: $expected_md5\n";
+            print "    size: " . (defined $size ? $size : 'unknown (no Content-Length)') . " bytes\n";
+            push @resolved, {
+                name => $item->{name},
+                md5 => $expected_md5,
+                size => defined $size ? $size : 'unknown',
+            };
+        }
+        if ($all_sizes_known) {
+            print "Planned snapshot identity: "
+                . snapshot_id_for($component, \@resolved) . "\n";
+        } else {
+            print "Planned snapshot identity: deferred until exact downloaded sizes are known\n";
+        }
+        print "Dry run only: no downloads or filesystem writes were performed.\n";
+        return;
+    }
+
+    check_install_mount();
+    my $required_kib = int($min_free_gb * 1024 * 1024);
+    fail("insufficient free space under $INSTALL_TARGET")
+        if available_kib() < $required_kib;
+
+    umask 0022;
+    make_path($INSTALL_TARGET, { mode => 0755 });
+    open my $lock, '>>', "$INSTALL_TARGET/.krona-$KRONA_VERSION.lock"
+        or fail("cannot open install lock: $!");
+    flock($lock, LOCK_EX | LOCK_NB)
+        or fail("another Krona data installation holds the lock");
+
+    my $download_root = "$INSTALL_TARGET/downloads";
+    my $version_root = "$INSTALL_TARGET/$KRONA_VERSION";
+    my $snapshots = "$version_root/snapshots";
+    make_path($download_root, $snapshots, { mode => 0755 });
+
+    my @sources;
+    my %downloads;
+    for my $item (@items) {
+        my $expected_md5 = resolve_expected_md5($item, $download_root);
+        my $path = download_item($item, $expected_md5, $download_root);
+        $downloads{$item->{name}} = $path;
+        push @sources, {
+            name => $item->{name},
+            url => $item->{url},
+            md5_url => $item->{md5_url},
+            md5 => $expected_md5,
+            size => 0 + (-s $path),
+        };
+    }
+
+    my $snapshot_id = snapshot_id_for($component, \@sources);
+    my $destination = "$snapshots/$snapshot_id";
+    if (-d $destination) {
+        verify_root($destination, 0);
+        update_current_link($version_root, $snapshot_id);
+        print "Existing verified snapshot retained: $destination\n";
+    } else {
+        my $staging = "$snapshots/.$snapshot_id.staging.$$";
+        fail("staging path already exists: $staging") if -e $staging;
+        make_path($staging, { mode => 0755 });
+        eval {
+            build_snapshot($staging, $component, \%downloads);
+            write_manifest($staging, $component, $snapshot_id, \@sources);
+            set_shared_permissions($staging);
+            verify_root($staging, 0);
+            rename $staging, $destination
+                or fail("cannot atomically promote $staging: $!");
+            update_current_link($version_root, $snapshot_id);
+        };
+        if ($@) {
+            my $error = $@;
+            remove_tree($staging) if -d $staging;
+            die $error;
+        }
+        print "Database snapshot ready: $destination\n";
+    }
+
+    if ($remove_downloads) {
+        unlink $_ for values %downloads;
+        print "Removed verified source downloads used by this installation.\n";
+    }
+    print "Automatic read-only discovery path: $version_root/current\n";
+    close $lock;
+}
+
+sub parse_data_root {
+    my ($arguments, $allow_quick) = @_;
+    my $data_root = $DATA_TARGET;
+    my $quick = 0;
+    GetOptionsFromArray(
+        $arguments,
+        'data-root=s' => \$data_root,
+        ($allow_quick ? ('quick' => \$quick) : ()),
+    ) or fail('invalid option');
+    fail('unexpected argument: ' . $arguments->[0]) if @{$arguments};
+    return ($data_root, $quick);
+}
+
+sub main {
+    my @arguments = @_;
+    my $command = shift @arguments // '--help';
+    if ($command eq '--help' || $command eq '-h' || $command eq 'help') {
+        usage();
+        return 0;
+    }
+    if ($command eq 'check-install-mount') {
+        fail('check-install-mount takes no arguments') if @arguments;
+        check_install_mount();
+        return 0;
+    }
+    if ($command eq 'install') {
+        my $component = shift @arguments // '';
+        fail('install requires the explicit component taxonomy or accessions')
+            unless $component eq 'taxonomy' || $component eq 'accessions';
+        my $dry_run = 0;
+        my $offline_plan = 0;
+        my $remove_downloads = 0;
+        my $min_free_gb = $component eq 'accessions' ? 200 : 2;
+        GetOptionsFromArray(
+            \@arguments,
+            'dry-run' => \$dry_run,
+            'offline-plan' => \$offline_plan,
+            'remove-downloads' => \$remove_downloads,
+            'min-free-gb=f' => \$min_free_gb,
+        ) or fail('invalid install option');
+        fail('unexpected install argument: ' . $arguments[0]) if @arguments;
+        fail('--min-free-gb cannot be negative') if $min_free_gb < 0;
+        fail('--dry-run and --offline-plan are mutually exclusive')
+            if $dry_run && $offline_plan;
+        install_component(
+            $component, $dry_run, $offline_plan, $min_free_gb, $remove_downloads,
+        );
+        return 0;
+    }
+    if ($command eq 'verify') {
+        my ($root, $quick) = parse_data_root(\@arguments, 1);
+        my $manifest = verify_root($root, $quick);
+        print "Verified Krona data: $root ($manifest->{component}, $manifest->{snapshot_id})\n";
+        return 0;
+    }
+    if ($command eq 'inventory') {
+        my ($root) = parse_data_root(\@arguments, 0);
+        my $manifest = read_manifest($root);
+        print JSON::PP->new->ascii->canonical->pretty->encode($manifest);
+        return 0;
+    }
+    if ($command eq 'path') {
+        my ($root) = parse_data_root(\@arguments, 0);
+        verify_root($root, 1);
+        print "$root\n";
+        return 0;
+    }
+    fail("unknown command: $command");
+}
+
+eval { exit main(@ARGV) };
+if ($@) {
+    print STDERR $@;
+    exit 2;
+}
