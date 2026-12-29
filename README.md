@@ -1,68 +1,33 @@
-# taf-krona
+# KronaTools
 
-`taf-krona` packages [KronaTools](https://github.com/marbl/Krona) for
-TAFFISH.
+KronaTools turns hierarchical counts, taxonomic assignments and other tabular data into interactive HTML charts.
 
-Package identity:
+> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-- name: `krona`
-- command: `taf-krona`
-- kind: `tool`
-- version: `2.8.1-r3`
-- TAFFISH app license: Apache-2.0
-- upstream: [marbl/Krona](https://github.com/marbl/Krona)
+**TAFFISH Tool** · `krona` · `2.8.1-r3` · [Upstream](https://github.com/marbl/Krona/wiki) · [TAFFISH Hub](https://taffish.github.io/en/apps/krona/2.8.1-r3/)
 
-## What This App Packages
-
-KronaTools turns hierarchical counts, taxonomy assignments, BLAST-like
-results, EC/RDP data, and other tabular inputs into interactive HTML charts.
-The default command is `ktImportText`; every command installed by upstream
-`install.pl` remains available through TAFFISH command mode.
-
-Krona is a static browser-report generator. It does not start a desktop,
-noVNC session, browser service, or long-running helper.
-
-## Scope
-
-This app supports:
-
-- standalone interactive HTML generation with `ktImportText`;
-- taxonomy, BLAST, EC, RDP, XML, and other official KronaTools import commands;
-- explicit, reusable NCBI taxonomy or accession resource installation;
-- native `linux/amd64` and `linux/arm64` images.
-
-This app does not:
-
-- bundle mutable NCBI taxonomy/accession data in the image;
-- choose an accession resource family implicitly or download one during smoke;
-- provide scientific validation for every upstream importer and production
-  dataset.
-
-## Container Contents
-
-- `ktImportText`: default standalone HTML importer.
-- `ktImportTaxonomy`, `ktImportBLAST`, `ktImportEC`, `ktImportRDP`,
-  `ktImportXML`, and the other commands linked by upstream `install.pl`.
-- `updateTaxonomy.sh`, `updateAccessions.sh`, and
-  `deployResources.sh`: original upstream helpers.
-- `krona-data`: TAFFISH resource helper with explicit selection, server-MD5
-  resolution, resumable downloads, locks, staging, checksums, manifests, and
-  atomic promotion.
-- Perl, curl, make, tar/gzip, ncurses `tput`, and the ordinary shell/text
-  utilities invoked by the packaged scripts.
+**[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
 ## Installation
 
+New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
+
+Container platforms: `linux/amd64`, `linux/arm64`.
+
 ```sh
 taf update
-taf install krona
-```
-
-After this release is published, the exact identity is:
-
-```sh
 taf install krona 2.8.1-r3
 ```
+
+## Quick Start
+
+Provide `profile.tsv` with a numeric magnitude followed by tab-separated hierarchy levels. Choose a writable location for `krona.html`.
+
+```sh
+taf-krona-v2.8.1-r3 ktImportText -o krona.html profile.tsv
+```
+
+Open `krona.html` in a browser to explore the standalone interactive chart.
 
 ## Usage
 
@@ -92,7 +57,7 @@ taf-krona ktImportTaxonomy
 taf-krona updateTaxonomy.sh --help
 ```
 
-## Backend Usage and Capability Matrix
+### Backend Usage and Capability Matrix
 
 The app encodes the matching Docker/Podman volume and Apptainer bind arguments
 in `src/main.taf`. Users select a backend and run the same installed wrapper.
@@ -105,7 +70,7 @@ in `src/main.taf`. Users select a backend and run the same installed wrapper.
 
 No backend exception applies to `2.8.1-r3`.
 
-## Command Mode
+### Command Mode
 
 For non-option-leading commands, `taf-krona COMMAND ...` runs that executable
 inside the same container. Prefer the explicit form:
@@ -124,6 +89,14 @@ taf-krona -- -o krona.html profile.tsv
 Do not use `taf-krona profile.tsv`: command mode interprets the first
 non-option token as an executable name.
 
+### TAFFISH help
+
+```sh
+taf-krona-v2.8.1-r3 --help
+```
+
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/krona/2.8.1-r3/) for the original help and, where available, structured guides, parameters and command previews.
+
 ## Inputs and Outputs
 
 | Input | Meaning | Notes |
@@ -136,9 +109,95 @@ Importers write a standalone `.html` chart unless `-u` is deliberately used
 to point at external web resources. Output files are written in the wrapper's
 bound working directory.
 
-## Reusable NCBI Resources
+## Technical Details
 
-### Resource classification
+Release: [v2.8.1-r3](https://github.com/taffish/krona/tree/v2.8.1-r3) · [Package manifest](https://github.com/taffish/krona/blob/394f6df81dd0f5ed6baa576c9991a7e15df21409/taffish.toml) · Image: `ghcr.io/taffish/krona:2.8.1-r3`
+
+<details>
+<summary>Package overview</summary>
+
+`taf-krona` packages [KronaTools](https://github.com/marbl/Krona) for
+TAFFISH.
+
+Package identity:
+
+- name: `krona`
+- command: `taf-krona`
+- kind: `tool`
+- version: `2.8.1-r3`
+- TAFFISH app license: Apache-2.0
+- upstream: [marbl/Krona](https://github.com/marbl/Krona)
+
+</details>
+
+<details>
+<summary>What This App Packages</summary>
+
+KronaTools turns hierarchical counts, taxonomy assignments, BLAST-like
+results, EC/RDP data, and other tabular inputs into interactive HTML charts.
+The default command is `ktImportText`; every command installed by upstream
+`install.pl` remains available through TAFFISH command mode.
+
+Krona is a static browser-report generator. It does not start a desktop,
+noVNC session, browser service, or long-running helper.
+
+</details>
+
+<details>
+<summary>Scope</summary>
+
+This app supports:
+
+- standalone interactive HTML generation with `ktImportText`;
+- taxonomy, BLAST, EC, RDP, XML, and other official KronaTools import commands;
+- explicit, reusable NCBI taxonomy or accession resource installation;
+- native `linux/amd64` and `linux/arm64` images.
+
+This app does not:
+
+- bundle mutable NCBI taxonomy/accession data in the image;
+- choose an accession resource family implicitly or download one during smoke;
+- provide scientific validation for every upstream importer and production
+  dataset.
+
+</details>
+
+<details>
+<summary>Container Contents</summary>
+
+- `ktImportText`: default standalone HTML importer.
+- `ktImportTaxonomy`, `ktImportBLAST`, `ktImportEC`, `ktImportRDP`,
+  `ktImportXML`, and the other commands linked by upstream `install.pl`.
+- `updateTaxonomy.sh`, `updateAccessions.sh`, and
+  `deployResources.sh`: original upstream helpers.
+- `krona-data`: TAFFISH resource helper with explicit selection, server-MD5
+  resolution, resumable downloads, locks, staging, checksums, manifests, and
+  atomic promotion.
+- Perl, curl, make, tar/gzip, ncurses `tput`, and the ordinary shell/text
+  utilities invoked by the packaged scripts.
+
+</details>
+
+<details>
+<summary>Installation notes and alternatives</summary>
+
+```sh
+taf update
+taf install krona
+```
+
+To install this exact release:
+
+```sh
+taf install krona 2.8.1-r3
+```
+
+</details>
+
+<details>
+<summary>Reusable NCBI Resources</summary>
+
+#### Resource classification
 
 The image-immutable software release and evolving NCBI data are separate
 identities. `krona-data` exposes two explicit components:
@@ -155,7 +214,7 @@ file size, and SHA-256. `current` is promoted atomically to the verified
 snapshot. A changed NCBI MD5 creates a successor snapshot instead of
 overwriting an old one.
 
-### Personal installation
+#### Personal installation
 
 ```sh
 krona_root="$HOME/.local/share/taffish/databases/krona"
@@ -174,7 +233,7 @@ taf-krona krona-data verify
 taf-krona ktImportTaxonomy -tax /krona-data -o taxonomy.html tax.tsv
 ```
 
-### Exact preflight and the large accession component
+#### Exact preflight and the large accession component
 
 ```sh
 taf-krona krona-data install taxonomy --dry-run
@@ -194,7 +253,7 @@ default for this component; operators should still review the live preflight.
 The complete accessions build was not downloaded in this release validation,
 so no claim is made that the evolving full catalog was production-validated.
 
-### Site-wide read-only reuse
+#### Site-wide read-only reuse
 
 An administrator can install once into either standard parent:
 
@@ -212,7 +271,7 @@ The other supported site parent is
 `current` root and receive it read-only. Site ownership commands remain an
 administrator policy; the helper itself never requires runtime root.
 
-### Inventory, overrides, and failure behavior
+#### Inventory, overrides, and failure behavior
 
 ```sh
 taf-krona krona-data verify
@@ -238,7 +297,10 @@ roots, use `TAFFISH_KRONA_DATA_PATH` rather than writing under
 `/opt/krona`. NCBI resources remain subject to NCBI data policies and any
 source-database terms; the TAFFISH Apache-2.0 license does not relicense them.
 
-## Runtime Write Map
+</details>
+
+<details>
+<summary>Runtime Write Map</summary>
 
 | Path | Mode | Purpose |
 | --- | --- | --- |
@@ -251,7 +313,10 @@ source-database terms; the TAFFISH Apache-2.0 license does not relicense them.
 The image does not depend on Docker `VOLUME`, runtime `chmod/chown`, or
 writes into the SIF root.
 
-## Browser Report Boundary
+</details>
+
+<details>
+<summary>Browser Report Boundary</summary>
 
 The generated chart is a static client page, not a service. There is no port,
 readiness loop, PID/PGID lifecycle, signal cleanup, noVNC chrome, or SSH path to
@@ -260,7 +325,10 @@ the 2560×1440 canvas and controls were visible, no console warning/error was
 reported, all scripts were embedded, and real pointer interaction could drill
 from Root into *Escherichia coli* and return.
 
-## Testing
+</details>
+
+<details>
+<summary>Testing</summary>
 
 The manifest contains 42 `exist` checks and six `test` commands. Every exact
 command passed independently in fresh, offline containers:
@@ -299,6 +367,8 @@ Smoke deliberately does not contact NCBI or download the production accession
 family. It is a packaging/runtime gate, not scientific validation of arbitrary
 production data.
 
+</details>
+
 ## Troubleshooting
 
 - `Was updateTaxonomy.sh run?`: install `taxonomy`, then pass
@@ -312,6 +382,10 @@ production data.
 
 ## License and Citation
 
+TAFFISH packaging: `Apache-2.0`.
+
+Upstream license information: BSD-like permissive license with KRONA trademark restrictions.
+
 TAFFISH packaging files are Apache-2.0 licensed. Upstream KronaTools keeps its
 BSD-like permissive license and KRONA trademark restrictions; see
 `LICENSE.txt` in the image and the
@@ -322,3 +396,7 @@ Cite:
 > Ondov BD, Bergman NH, Phillippy AM. Interactive metagenomic visualization in
 > a Web browser. BMC Bioinformatics. 2011;12:385.
 > DOI: [10.1186/1471-2105-12-385](https://doi.org/10.1186/1471-2105-12-385).
+
+### Citing TAFFISH
+
+Han K et al. [TAFFISH: shell-native command-level reproducibility for bioinformatics](https://doi.org/10.1093/bioinformatics/btag825). *Bioinformatics*. 2026;42(12):btag825.
