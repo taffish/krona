@@ -8,6 +8,18 @@ KronaTools turns hierarchical counts, taxonomic assignments and other tabular da
 
 **[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
+## What's Included
+
+**KronaTools 2.8.1** produces interactive HTML charts. Select a command after the launcher. The default importer is `ktImportText`.
+
+- **Other importers** include `ktImportTaxonomy`, `ktImportBLAST`, `ktImportEC`, `ktImportRDP`, `ktImportKrona` and `ktImportXML`.
+- **Classification and lookups** include `ktClassifyBLAST`, `ktGetLCA`, `ktGetTaxInfo` and `ktGetTaxIDFromAcc`.
+- **Resources** include the upstream scripts `updateTaxonomy.sh`, `updateAccessions.sh` and `deployResources.sh`. The `krona-data` helper downloads separate taxonomy or accession snapshots.
+
+Text charts work offline. Even a `krona-data` dry run queries NCBI metadata. The accessions installation requires 200 GiB free by default.
+
+The `krona-data` option `--remove-downloads` deletes the verified download files used for installation.
+
 ## Installation
 
 New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
