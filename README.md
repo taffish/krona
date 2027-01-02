@@ -8,7 +8,7 @@ KronaTools is developed by the [KronaTools project](https://github.com/marbl/Kro
 
 **TAFFISH Tool** · `krona` · `2.8.1-r3`
 
-📖 **Documentation** — Find installation instructions and package help on [TAFFISH Hub](https://taffish.github.io/en/apps/krona/2.8.1-r3/).\
+📖 **Usage guide** — See how to install and use this version on [TAFFISH Hub](https://taffish.github.io/en/apps/krona/2.8.1-r3/).\
 📦 **Container images** — Available on [Docker Hub](https://hub.docker.com/r/taffish/krona) and [GHCR](https://github.com/taffish/krona/pkgs/container/krona).
 
 **[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
