@@ -2,9 +2,14 @@
 
 KronaTools turns hierarchical counts, taxonomic assignments and other tabular data into interactive HTML charts.
 
-> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
+KronaTools is developed by the [KronaTools project](https://github.com/marbl/Krona/wiki). [TAFFISH](https://taffish.com) maintains this package and its container images.
 
-**TAFFISH Tool** · `krona` · `2.8.1-r3` · [Upstream](https://github.com/marbl/Krona/wiki) · [TAFFISH Hub](https://taffish.github.io/en/apps/krona/2.8.1-r3/)
+> If you find TAFFISH useful in your research, please [cite our paper](https://doi.org/10.1093/bioinformatics/btag825).
+
+**TAFFISH Tool** · `krona` · `2.8.1-r3`
+
+📖 **Documentation** — Find installation instructions and package help on [TAFFISH Hub](https://taffish.github.io/en/apps/krona/2.8.1-r3/).\
+📦 **Container images** — Available on [Docker Hub](https://hub.docker.com/r/taffish/krona) and [GHCR](https://github.com/taffish/krona/pkgs/container/krona).
 
 **[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
